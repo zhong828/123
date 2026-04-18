@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>海啸传播简化模型 - 互动模拟</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1000px;
+            margin: 20px auto;
+            padding: 0 20px;
+            background-color: #f0f8ff;
+        }
+        h1 {
+            color: #2c3e50;
+            text-align: center;
+        }
+        .controls {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+        }
+        .control-group {
+            display: flex;
+            flex-direction: column;
+        }
+        label {
+            font-weight: bold;
+            margin-bottom: 5px;
+            color: #34495e;
+        }
+        input[type="range"] {
+            width: 100%;
+        }
+        .value-display {
+            font-size: 0.9em;
+            color: #7f8c8d;
+            margin-top: 3px;
+        }
+        canvas {
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            display: block;
+            margin: 0 auto;
+        }
+        .info {
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 20px;
+            font-size: 0.95em;
+            line-height: 1.6;
+        }
+        button {
+            background-color: #3498db;
+            color: white;
+            border: none;
+            padding: 10px 15px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 1em;
+        }
+        button:hover {
+            background-color: #2980b9;
+        }
+    </style>
+</head>
+<body>
+    <h1>🌊 海啸传播简化模型互动模拟</h1>
+
+    <div class="controls">
+        <div class="control-group">
+            <label for="h">海水深度 h (m)</label>
+            <input type="range" id="h" min="1" max="50" value="10" step="1">
+            <div class="value-display">当前值: <span id="h-value">10</span> m</div>
+        </div>
+        <div class="control-group">
+            <label for="g">重力加速度 g (m/s²)</label>
+            <input type="range" id="g" min="1" max="20" value="9.8" step="0.1">
+            <div class="value-display">当前值: <span id="g-value">9.8</span> m/s²</div>
+        </div>
+        <div class="control-group">
+            <label for="psi">初始速度振幅 (m/s)</label>
+            <input type="range" id="psi" min="0" max="10" value="0" step="0.5">
+            <div class="value-display">当前值: <span id="psi-value">0</span> m/s</div>
+        </div>
+        <div class="control-group">
+            <label for="time">时间 t (s)</label>
+            <input type="range" id="time" min="0" max="10" value="0" step="0.1">
+            <div class="value-display">当前值: <span id="time-value">0</span> s</div>
+        </div>
+        <div class="control-group">
+            <label for="play-speed">动画速度</label>
+            <input type="range" id="play-speed" min="0.1" max="2" value="0.5" step="0.1">
+            <div class="value-display">当前值: <span id="play-speed-value">0.5</span> x</div>
+        </div>
+        <div class="control-group" style="justify-content: flex-end;">
+            <button id="play-pause">播放/暂停动画</button>
+        </div>
+    </div>
+
+    <canvas id="waveCanvas" width="900" height="400"></canvas>
+
+    <div class="info">
+        <h3>📌 模型说明</h3>
+        <p>本模拟基于无界弦振动的达朗贝尔解，对应题目中的海啸简化模型：</p>
+        <ul>
+            <li>初始位移：φ(x) = exp(-(x-100)²/100)</li>
+            <li>初始速度：ψ(x) = 0 或 你设置的 ψ(x) = 5·exp(-(x-100)²/100)</li>
+            <li>波速：a = √(gh)</li>
+            <li>达朗贝尔解：u(x,t) = [φ(x-at) + φ(x+at)]/2 + (1/(2a)) ∫_{x-at}^{x+at} ψ(s) ds</li>
+        </ul>
+        <p>当 t=5s、x=150m、h=10m、g=9.8m/s² 时，位移约为 0.325m（初始速度为0时）。</p>
+    </div>
+
+    <script>
+        // 获取画布和上下文
+        const canvas = document.getElementById('waveCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // 获取控件
+        const hSlider = document.getElementById('h');
+        const gSlider = document.getElementById('g');
+        const psiSlider = document.getElementById('psi');
+        const timeSlider = document.getElementById('time');
+        const playSpeedSlider = document.getElementById('play-speed');
+        const playPauseBtn = document.getElementById('play-pause');
+
+        const hValue = document.getElementById('h-value');
+        const gValue = document.getElementById('g-value');
+        const psiValue = document.getElementById('psi-value');
+        const timeValue = document.getElementById('time-value');
+        const playSpeedValue = document.getElementById('play-speed-value');
+
+        // 初始参数
+        let params = {
+            h: 10,
+            g: 9.8,
+            psiAmp: 0,
+            t: 0,
+            playSpeed: 0.5,
+            isPlaying: false
+        };
+
+        // 初始位移函数 φ(x)
+        function phi(x) {
+            return Math.exp(-Math.pow(x - 100, 2) / 100);
+        }
+
+        // 初始速度函数 ψ(x)
+        function psi(x) {
+            return params.psiAmp * Math.exp(-Math.pow(x - 100, 2) / 100);
+        }
+
+        // 计算波速 a
+        function waveSpeed() {
+            return Math.sqrt(params.g * params.h);
+        }
+
+        // 达朗贝尔解（含初始速度积分）
+        function dAlembert(x, t) {
+            const a = waveSpeed();
+            if (a === 0) return phi(x);
+            
+            const term1 = (phi(x - a * t) + phi(x + a * t)) / 2;
+            
+            // 数值积分近似（梯形法）
+            let integral = 0;
+            const n = 100;
+            const dx = (2 * a * t) / n;
+            for (let i = 0; i <= n; i++) {
+                const s = x - a * t + i * dx;
+                const weight = (i === 0 || i === n) ? 0.5 : 1;
+                integral += weight * psi(s);
+            }
+            integral *= dx;
+            
+            const term2 = integral / (2 * a);
+            return term1 + term2;
+        }
+
+        // 绘制波形
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 坐标轴设置
+            const xMin = 0;
+            const xMax = 300;
+            const yMin = -1;
+            const yMax = 1;
+
+            const scaleX = canvas.width / (xMax - xMin);
+            const scaleY = canvas.height / (yMax - yMin);
+            const offsetY = canvas.height / 2;
+
+            // 画坐标轴
+            ctx.strokeStyle = '#ccc';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(0, offsetY);
+            ctx.lineTo(canvas.width, offsetY);
+            ctx.stroke();
+
+            // 绘制波形
+            ctx.strokeStyle = '#3498db';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            for (let i = 0; i <= canvas.width; i++) {
+                const x = xMin + i / scaleX;
+                const u = dAlembert(x, params.t);
+                const y = offsetY - u * scaleY;
+                if (i === 0) ctx.moveTo(i, y);
+                else ctx.lineTo(i, y);
+            }
+            ctx.stroke();
+
+            // 绘制题目中的点：t=5, x=150
+            if (params.t === 5) {
+                const u150 = dAlembert(150, 5);
+                const y150 = offsetY - u150 * scaleY;
+                ctx.fillStyle = '#e74c3c';
+                ctx.beginPath();
+                ctx.arc(150 * scaleX, y150, 5, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#e74c3c';
+                ctx.fillText(`(150, ${u150.toFixed(3)})`, 150 * scaleX + 10, y150);
+            }
+
+            // 显示参数信息
+            ctx.fillStyle = '#2c3e50';
+            ctx.font = '14px Arial';
+            ctx.fillText(`波速 a = ${waveSpeed().toFixed(2)} m/s`, 10, 20);
+            ctx.fillText(`时间 t = ${params.t.toFixed(1)} s`, 10, 40);
+        }
+
+        // 动画循环
+        let animationId;
+        function animate() {
+            if (params.isPlaying) {
+                params.t += 0.05 * params.playSpeed;
+                if (params.t > 10) params.t = 0;
+                timeSlider.value = params.t;
+                timeValue.textContent = params.t.toFixed(1);
+                draw();
+                animationId = requestAnimationFrame(animate);
+            }
+        }
+
+        // 事件监听
+        hSlider.addEventListener('input', () => {
+            params.h = parseFloat(hSlider.value);
+            hValue.textContent = params.h;
+            draw();
+        });
+
+        gSlider.addEventListener('input', () => {
+            params.g = parseFloat(gSlider.value);
+            gValue.textContent = params.g;
+            draw();
+        });
+
+        psiSlider.addEventListener('input', () => {
+            params.psiAmp = parseFloat(psiSlider.value);
+            psiValue.textContent = params.psiAmp;
+            draw();
+        });
+
+        timeSlider.addEventListener('input', () => {
+            params.t = parseFloat(timeSlider.value);
+            timeValue.textContent = params.t.toFixed(1);
+            draw();
+        });
+
+        playSpeedSlider.addEventListener('input', () => {
+            params.playSpeed = parseFloat(playSpeedSlider.value);
+            playSpeedValue.textContent = params.playSpeed;
+        });
+
+        playPauseBtn.addEventListener('click', () => {
+            params.isPlaying = !params.isPlaying;
+            if (params.isPlaying) {
+                animate();
+            } else {
+                cancelAnimationFrame(animationId);
+            }
+        });
+
+        // 初始绘制
+        draw();
+    </script>
+</body>
+</html>
